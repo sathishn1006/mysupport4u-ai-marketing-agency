@@ -57,8 +57,8 @@ There is no approval ritual anywhere in this run. If you catch yourself about to
 | `CONTRACT.md`, `ROLE.md`, `CAPABILITIES.md` | Precedence, the two guardrails, and which route each capability takes on this machine |
 | `SCHEDULE.md` | Your one row |
 | `fleet/fleet.json` | The open faults, their classes, their ages, and their evidence lines. This is your entire input list |
-| `fleet/observations.jsonl` | Folded on `fault_key`, for the state history behind a fault and for the date it first appeared |
-| `charter/fleet-map.md` | The absolute root path of the Employee that owns the fault, and the real filenames inside it |
+| `fleet/observations.jsonl` | New records fold on identity-scoped `fault_key`; legacy slug keys fold with `employee_root`, for the state history behind a fault and the date it first appeared |
+| `charter/fleet-map.md` | The owning Employee's stable `employee_id`, display slug, absolute root path, and the real filenames inside it |
 | `dossiers/dossier-*.md` | Only the one you are about to rewrite, and only to preserve its `## History` block |
 | `improvements/CHANGELOG.md` | This kit's own amendments, only when the fault is on this Employee |
 | `state/cos-fault-dossier.json` | Your own memory: what you worked, when, and what you concluded |
@@ -161,12 +161,15 @@ The write happens before the work, not after it. Atomic run claims prevent concu
 
 | Field | What it holds | What is lost if you drop it |
 |---|---|---|
-| `worked` | Per `fault_key`: `first_worked`, `last_worked`, `runs`, `dossier`, `closed_on` | The same fault is worked every single afternoon and the second worst fault is never reached |
-| `rotation_cursor` | The `fault_key` you worked last run | Ties in the ranking always resolve the same way and one fault starves forever |
+| `worked` | Per `fault_key`, with `employee_id` and `employee_root`: `first_worked`, `last_worked`, `runs`, `dossier`, `closed_on` | The same fault is worked every single afternoon and the second worst fault is never reached |
+| `rotation_cursor` | The identity-scoped `fault_key` you worked last run | Ties in the ranking always resolve the same way and one fault starves forever |
 | `causes` | Per `fault_key`: the ranked causes you last wrote, as short strings | A repeat run re-derives the same three causes from scratch and burns the budget you needed for the new evidence |
 | `cleared` | Per `fault_key`: the record that showed it clear and the date you appended the resolution | A resolution is appended to the inbox twice and the reconcile drops a fault it never had |
 | `correction_lines` | Per `fault_key`: the exact correction line you wrote and the absolute path you named | A second dossier proposes a different wording for the same fault and the member has two lines to choose between |
 | `assumptions_recorded` | The assumption strings already surfaced | The same assumption reaches the brief every day |
+`employee_id` is the stable internal identity in the owning `charter/fleet-map.md` block. It is distinct from display `slug` and absolute `employee_root`. A new fault key has the form `<employee_id>--<routine id>--<fault class>`. Treat `fault_key` as opaque when reading `fleet/fleet.json`; use the record's exact `dossier` path rather than reconstructing it from the display slug.
+
+**Legacy compatibility.** Never rekey or rename an existing dossier, observation, inbox resolution, receipt, or state record. When reconciliation has promoted a root-attributed legacy fault, use its new identity-scoped `fault_key` with the exact existing `dossier` path carried by the fleet fault. A routine update to that dossier keeps its path and preserves its `## History` block. Match legacy observations and inbox resolutions to a root only when their `employee_root` or unique dossier path proves the match. For legacy observation lines, distinguish equal old keys by `employee_root` when present. Rootless records carrying a duplicated slug remain ambiguous: do not assign them to either root, combine them, or resolve them. New `worked`, `causes`, `cleared`, `correction_lines`, and `rotation_cursor` entries use the identity-scoped key and retain `employee_id` plus `employee_root`. Read existing state entries without copying an ambiguous legacy slug key to either root.
 | `archive_last_run` | Date of the last archive sweep | The sweep runs from scratch every day |
 
 **Never process a fault whose age is not current.** There is no backlog flushing in this kit. You work the top ranked open fault as it stands today, and a fault that fell out of the ranking because something worse appeared is not owed a run.
@@ -368,14 +371,15 @@ The rules that make a correction line worth pasting:
 
 ## Step 7. Write the dossier
 
-File: `«COS_ROOT»/dossiers/dossier-<fault-key>.md`. **One file per fault key, forever.** The same fault reaching you again on a later run rewrites this same file and adds one dated line to its `## History` block. It never starts a second dossier, because two dossiers for one fault means the member reads the older one.
+File: the exact `dossier` path in the selected fleet fault, normally `«COS_ROOT»/dossiers/dossier-<fault-key>.md`. **One file per fault key, forever.** For a legacy fault, preserve its recorded dossier path; do not reconstruct it from the display slug or rename it. The same fault reaching you again on a later run rewrites this same file and adds one dated line to its `## History` block. It never starts a second dossier, because two dossiers for one fault means the member reads the older one.
 
 Write to a scratch path inside `state/`, run the check, then rename over the final name.
 
 ```
-# «routine id» on «employee slug»: «the fault in one sentence»
+# «routine id» on «employee slug» («employee_id»): «the fault in one sentence»
 
 - fault: «fault_key»
+- employee id: «employee_id»
 - class: «class»
 - open since: «first_seen»
 - employee root: «absolute root path»
@@ -454,9 +458,9 @@ Do all three of these, in this order:
 
 ```json
 {"proposed_by": "cos-fault-dossier", "proposed_on": "2026-03-05", "kind": "resolution",
- "fault_key": "«slug»--«routine id»--failed-twice",
+ "fault_key": "«employee_id»--«routine id»--failed-twice",
  "cleared_by": "«employee slug» runlog.jsonl line 908",
- "dossier": "dossiers/dossier-«slug»--«routine id»--failed-twice.md"}
+ "dossier": "dossiers/dossier-«employee_id»--«routine id»--failed-twice.md"}
 ```
 
 3. **Record it in `cleared[fault_key]`** with the record and the date, so a second run today or tomorrow does not append a second resolution.

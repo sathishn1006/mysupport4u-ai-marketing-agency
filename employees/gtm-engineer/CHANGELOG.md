@@ -1,5 +1,9 @@
 # GTM Engineer: release history
 
+## 1.9.1, 2026-11-04
+
+- C-001 gains one exact local research brief path. The launch step runner must verify all acceptance criteria before marking the card or handoff complete.
+
 ## 1.9.0, 2026-10-02
 
 - Shared work cycle: evidence of useful delivery, scoped blockers, bounded experiments, configured handoffs and compact progress in existing briefs.

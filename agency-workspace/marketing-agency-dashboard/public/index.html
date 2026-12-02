@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f6f8"><title>MySupport4U | AI Marketing Agency</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#dashboard"><span class="brandmark">M</span><span><strong>mysupport4u</strong><small>AI marketing agency</small></span></a>
+    <div class="nav-label">WORKSPACE</div>
+    <nav id="navigation">
+      <a class="nav-item active" href="#dashboard" data-view="dashboard"><span>▦</span>Dashboard</a>
+      <a class="nav-item" href="#employees" data-view="employees"><span>◉</span>AI Employees <i>08</i></a>
+      <a class="nav-item" href="#assign" data-view="assign"><span>＋</span>Assign tasks</a>
+      <a class="nav-item" href="#monitor" data-view="monitor"><span>↗</span>Task monitor</a>
+      <a class="nav-item" href="#reports" data-view="reports"><span>▤</span>Reports</a>
+      <a class="nav-item" href="#manager" data-view="manager"><span>☷</span>Project manager</a>
+      <a class="nav-item" href="#integrations" data-view="integrations"><span>⛓</span>Integrations</a>
+    </nav>
+    <div class="sidebar-bottom"><div class="local-indicator"><span></span>Local project view</div><small>Project files stay on this machine</small></div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div class="mobile-brand">MySupport4U <span>Agency</span></div><div class="breadcrumb">Workspace <b>/</b> <strong id="crumb">Dashboard</strong></div><div class="top-actions"><span class="local-pill"><span></span>Local</span><button id="refresh" class="icon-button" title="Refresh live project data" aria-label="Refresh">⟳</button><span class="avatar">MS</span></div></header>
+    <div id="banner" class="banner hidden"></div>
+    <section id="view-dashboard" class="view"></section>
+    <section id="view-employees" class="view hidden"></section>
+    <section id="view-assign" class="view hidden"></section>
+    <section id="view-monitor" class="view hidden"></section>
+    <section id="view-reports" class="view hidden"></section>
+    <section id="view-manager" class="view hidden"></section>
+    <section id="view-integrations" class="view hidden"></section>
+    <footer>Live project data <span id="last-updated">Loading</span><span class="footer-dot">•</span>Read only except tasks submitted from Assign Tasks</footer>
+  </main>
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><button id="close-modal" class="close">×</button><div id="modal-content"></div></div></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

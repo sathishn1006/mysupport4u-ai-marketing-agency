@@ -197,7 +197,7 @@ YYYY-MM-DD | <routine-id> | <file changed> | <what changed, one clause> | <evide
 | Path | Writer | Read by |
 |---|---|---|
 | `fleet/fleet.json` | `cos-fleet-reconcile` rewrites it whole. **No other writer, restricted or otherwise** | `cos-fault-dossier`, `cos-metrics-review`, `cos-decision-brief`, `cos-decision-review`, the dashboard build |
-| `fleet/observations.jsonl` | append only, one appender: `cos-fleet-reconcile` | `cos-fleet-reconcile` itself, folded on `fault_key` so a state transition is read rather than recomputed, plus `cos-fault-dossier`, `cos-metrics-review`, `cos-decision-brief`, `cos-decision-review` |
+| `fleet/observations.jsonl` | append only, one appender: `cos-fleet-reconcile` | `cos-fleet-reconcile` itself, folded on identity-scoped `fault_key` and legacy `(fault_key, employee_root)` so a state transition is read rather than recomputed, plus `cos-fault-dossier`, `cos-metrics-review`, `cos-decision-brief`, `cos-decision-review` |
 | `fleet/inbox.jsonl` | append only: `cos-fault-dossier` (`resolution`), `cos-decision-brief` (`decision`), the member | `cos-fleet-reconcile` only |
 
 **`fleet/fleet.json`.**
@@ -206,7 +206,7 @@ YYYY-MM-DD | <routine-id> | <file changed> | <what changed, one clause> | <evide
 {"version": 1, "generated_on": "2026-03-05",
  "window": {"start": "2026-03-04T07:20:11+07:00", "end": "2026-03-05T07:15:04+07:00", "hours": 23.9},
  "employees": [
-   {"slug": "«employee slug»", "root": "«absolute root path»", "present": true,
+   {"slug": "«employee slug»", "employee_id": "«stable internal id»", "root": "«absolute root path»", "present": true,
     "paused": false, "paused_since": null, "confirmed_on": "2026-03-05",
     "digest": "«digest filename»", "unreached": false,
     "routines": [
@@ -214,11 +214,11 @@ YYYY-MM-DD | <routine-id> | <file changed> | <what changed, one clause> | <evide
        "records_in_window": 1, "last_record": "2026-03-05", "last_status": "ok",
        "cursor_last_moved": "2026-03-05"}]}],
  "faults": [
-   {"fault_key": "«slug»--«routine id»--silent-stop", "class": "silent-stop",
-    "employee": "«employee slug»", "employee_root": "«absolute root path»",
+   {"fault_key": "«employee_id»--«routine id»--silent-stop", "class": "silent-stop",
+    "employee": "«employee slug»", "employee_id": "«stable internal id»", "employee_root": "«absolute root path»",
     "routine": "«routine id»", "first_seen": "2026-02-26", "last_seen": "2026-03-05",
     "periods_open": 7, "evidence": "«employee slug» runlog.jsonl line 812",
-    "blocker": "", "dossier": "dossiers/dossier-«slug»--«routine id»--silent-stop.md",
+    "blocker": "", "dossier": "dossiers/dossier-«employee_id»--«routine id»--silent-stop.md",
     "closed_on": null}]}
 ```
 
@@ -229,20 +229,24 @@ YYYY-MM-DD | <routine-id> | <file changed> | <what changed, one clause> | <evide
 **The fault key is stable across weeks and it is built in exactly one place, `cos-fleet-reconcile` Step 5:**
 
 ```
-<employee slug>--<routine id>--<fault class>
+<employee_id>--<routine id>--<fault class>
 ```
 
-Lowercased, with every character outside `a-z`, `0-9`, and a hyphen replaced by a hyphen, so it is also a legal filename for the dossier. **It never carries a date and it is never random.** That is the entire point: one fault is one ageing row across weeks, rather than a fresh row every morning that resets its own age and never crosses the seven day line. `first_seen` is written once and never rewritten.
+Take `employee_id` from the owning root's block in `charter/fleet-map.md`. It is a stable internal identifier, distinct from display `slug` and canonical absolute `root`. Lowercase it, with every character outside `a-z`, `0-9`, and a hyphen replaced by a hyphen, so a new key is also a legal dossier filename. **It never carries a date and it is never random.** `first_seen` is written once and never rewritten. Cursor entries are keyed by canonical absolute root path, never slug; this distinguishes roots even when their display slugs match. Each cursor value carries its `employee_id`.
+
+For a map entry without `employee_id`, use `slug` as a legacy identity only when that slug is unique in the map. Duplicate or missing legacy identity is ambiguous and must not be merged. New fleet entries and observation lines carry `employee_id`, `slug`, and `employee_root`.
+
+**Historical compatibility is mandatory.** Never rewrite historical observations, run records, progress receipts, or dossiers to change their keys or names. Fold a new observation by `fault_key`; fold a legacy slug-based observation by `(fault_key, employee_root)` when the root is present. When a legacy fault has a proven `employee_root`, promote its current fault identity to the new `employee_id`-based key, carry the old value as `legacy_fault_key`, and reuse its exact existing `dossier` path. Copy an old `fault_ages` entry forward only when root attribution is proven, and keep the legacy entry unchanged. Leave rootless records with a duplicate slug unassigned and unmerged. Read legacy cursors by exact root path and retain those keys when adding `employee_id` to cursor values. Apply legacy `fleet_kit_news_seen` slug entries only when the slug is unique; preserve ambiguous entries without assigning them. New kit update cursors use `employee_id`.
 
 **`fleet/observations.jsonl`.** One object per line, appended for every routine whose state is anything other than `running`, plus one line per state transition including a return to `running`. That last case is what makes a recovery computable later.
 
 ```json
 {"observed_on":"2026-03-05","window_start":"2026-03-04T07:20:11+07:00","window_end":"2026-03-05T07:15:04+07:00",
- "employee":"«employee slug»","employee_root":"«absolute root path»","routine":"«routine id»",
+ "employee":"«employee slug»","employee_id":"«stable internal id»","employee_root":"«absolute root path»","routine":"«routine id»",
  "state":"stopped-silently","previous_state":"running",
  "records_in_window":0,"eligible_periods":1,"eligible_periods_missed":1,
  "last_record":"2026-02-27","last_status":"ok",
- "fault_key":"«employee slug»--«routine id»--silent-stop",
+ "fault_key":"«employee_id»--«routine id»--silent-stop",
  "evidence":"«employee slug» runlog.jsonl line 812"}
 ```
 
@@ -260,9 +264,9 @@ Lowercased, with every character outside `a-z`, `0-9`, and a hyphen replaced by 
 
 ```json
 {"proposed_by": "cos-fault-dossier", "proposed_on": "2026-03-05", "kind": "resolution",
- "fault_key": "«slug»--«routine id»--failed-twice",
+ "fault_key": "«employee_id»--«routine id»--failed-twice",
  "cleared_by": "«employee slug» runlog.jsonl line 908",
- "dossier": "dossiers/dossier-«slug»--«routine id»--failed-twice.md"}
+ "dossier": "dossiers/dossier-«employee_id»--«routine id»--failed-twice.md"}
 ```
 
 `cos-fleet-reconcile` folds it each morning from `inbox_cursor` in its own state file, advancing the cursor one line at a time as each line lands, and never past a line that would not parse. It never rewrites the inbox.
@@ -981,7 +985,7 @@ A member who wants neither check writes one line in the `## Corrections` of `cos
 <n> of your <m> Employees have a newer kit: <slug> <installed> to <latest>, <slug> <installed> to <latest>. Each one's own brief says what is new and how to take it.
 ```
 
-`cos-fleet-reconcile` keeps what it reported in `fleet_kit_news_seen` in its own state file, a map of Employee slug to the `checked_on` last reported, so an Employee appears in the rollup once per monthly check and never daily. The heading is rendered when either this kit's own news or the rollup has something to say, and omitted whole when neither does.
+`cos-fleet-reconcile` keeps what it reported in `fleet_kit_news_seen` in its own state file, a map keyed by stable `employee_id` to the `checked_on` last reported, so an Employee appears in the rollup once per monthly check and never daily. The heading is rendered when either this kit's own news or the rollup has something to say, and omitted whole when neither does.
 
 **The rollup counts and points, and it does nothing else.** It never runs an upgrade for any Employee. It never writes into another Employee's root, which is section 2.0a and has no exception here. It never repeats another Employee's `whats_new[]`, because that text came from outside this machine through a routine this kit did not run, and that Employee's own brief is where it is shown. And it never reports another Employee's contribution draft, its path, its count, or that one exists: that draft is between that Employee and the member. A kit that is behind is never a fault, never a register row, and never a push. **A fault is a routine that stopped, and an older kit still runs.**
 

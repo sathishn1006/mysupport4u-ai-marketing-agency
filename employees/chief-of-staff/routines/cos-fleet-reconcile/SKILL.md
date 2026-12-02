@@ -65,7 +65,7 @@ Read nothing that is not on the first table. Write nothing that is not on the se
 | `charter/CHANGELOG.md` | Every line dated after your last run, so a charter change reaches the member |
 | `fleet/fleet.json` | Yesterday's fleet state, which you are about to rewrite whole |
 | `fleet/inbox.jsonl` | Register items proposed since your cursor. You are its only reader |
-| `fleet/observations.jsonl` | Folded on `fault_key`, so a state transition is read rather than recomputed |
+| `fleet/observations.jsonl` | New records fold on identity-scoped `fault_key`; legacy slug keys fold with `employee_root` so a state transition is read rather than recomputed |
 | `decisions/REGISTER.md` | The member's ticks, and the member's own free text |
 | `decisions/decisions.jsonl` | Folded on `decision_id`, so a tick you already turned into a line is not turned into a second one |
 | `dossiers/dossier-*.md` | Their paths and their headline sentence only, for the `Waiting on you` lines. Never their bodies |
@@ -184,8 +184,8 @@ The write happens before the work, not after it. Atomic run claims prevent concu
 | Field | What it holds | What is lost if you drop it |
 |---|---|---|
 | `last_window_end` | The exact ISO instant this run's window ends at | The next window either double counts hours or loses them, and every count in the brief is wrong by a day |
-| `employee_cursors` | Per Employee root: `runlog_lines_read`, `last_confirmed`, `digest_read_on` | Yesterday's records are reported again as new, every morning, forever |
-| `fault_ages` | Per `fault_key`: `class`, `first_seen`, `last_seen`, `periods_open`, `evidence` | Every fault looks new every morning, the seven day escalation never fires, and the dossier routine has nothing to rank |
+| `employee_cursors` | Per canonical absolute Employee root path, never by slug: `employee_id`, `runlog_lines_read`, `last_confirmed`, `digest_read_on` | Yesterday's records are reported again as new, every morning, forever |
+| `fault_ages` | Per identity-scoped `fault_key`: `employee_id`, `employee_root`, `class`, `first_seen`, `last_seen`, `periods_open`, `evidence` | Every fault looks new every morning, the seven day escalation never fires, and the dossier routine has nothing to rank |
 | `inbox_cursor` | Count of lines already folded from `fleet/inbox.jsonl` | Every item in the inbox is added to the register a second time |
 | `register_ticks_reconciled` | Array of `"<decision_id>#<outcome>"` already turned into a ledger line | A second `accepted` line for a decision accepted once |
 | `improvements_cursor` | Count of lines already rendered under `## What changed about me` | The same amendment is reported every morning until the member stops reading the heading |
@@ -196,9 +196,15 @@ The write happens before the work, not after it. Atomic run claims prevent concu
 | `archive_last_run` | Date of the last archive sweep | The sweep runs from scratch every day and eats the budget the brief needed |
 | `last_run_end` | The `end` stamp of your previous run | Only a fallback for the cursors, and a useful one |
 | `kit_news_seen_on` | The `checked_on` of the last `state/kit-update.json` you put in a brief | The same update offer is put in front of the member every morning until they stop reading the brief |
-| `fleet_kit_news_seen` | Per Employee slug: the `checked_on` of that Employee's `state/kit-update.json` you last put in the rollup line | The same Employees are named as out of date every morning, and a line that was news on the first day teaches the member to skip the heading |
+| `fleet_kit_news_seen` | Per `employee_id`: the `checked_on` of that Employee's `state/kit-update.json` you last put in the rollup line | The same Employees are named as out of date every morning, and a line that was news on the first day teaches the member to skip the heading |
 
-`fault_ages` is keyed on the `fault_key` built in Step 5, which carries the Employee root, the routine id, and the fault class. **It is never keyed on the blocker string alone.** Two Employees can legitimately produce the same blocker wording on the same morning, and a key that merges them ages one fault from the other's first sighting.
+`employee_id` is the stable internal identity from that root's block in `charter/fleet-map.md`. It is distinct from the display `slug` and canonical absolute `root` path. Every fleet employee entry and observation carries all three. Cursor maps remain keyed by canonical absolute root path, which is already unique; each cursor value also carries the root's `employee_id`. Never key cursors by slug.
+
+For a map entry without `employee_id`, use its `slug` as the legacy identity only when that slug is unique across the map. A missing or duplicate slug without an explicit unique ID is ambiguous: do not merge its cursors or faults, and report the map defect.
+
+`fault_ages` is keyed on the identity-scoped `fault_key` built in Step 5. **It is never keyed on the blocker string alone or on the display slug when a stable ID exists.** Two Employees can legitimately produce the same blocker wording on the same morning, and a key that merges them ages one fault from the other's first sighting.
+
+**Compatibility with the append-only history.** Historical observation lines and existing dossiers are never rekeyed, renamed, or rewritten. Fold new-format observations by `fault_key`. Fold a legacy slug-based observation by the pair `(fault_key, employee_root)` when its root is present. When a legacy fault has a proven `employee_root`, promote its current fault identity to the new `employee_id`-based key, carry the old value as `legacy_fault_key`, and reuse its exact existing `dossier` path. Copy an old `fault_ages` entry forward only when root attribution is proven, and keep the legacy entry unchanged. Where legacy state or an observation has no root and the slug is duplicated, keep it as ambiguous legacy evidence; do not assign it to either root or combine it with a new identity-scoped fault. Read legacy cursor entries by exact canonical root path and retain them while adding the `employee_id` to the value. For `fleet_kit_news_seen`, read a legacy slug entry only if that slug is unique in the current map; preserve ambiguous entries without applying them to either root. New entries use `employee_id` keys.
 
 **Never process an item whose date is not the current period key. There is no backlog flushing in this kit, ever.** One thing about this routine needs saying plainly, because it looks like an exception and is not. The unit of work here is a record you read today, not the day that record describes. A run record written by another Employee on Tuesday and read by you on Thursday is Thursday's observation, and reconciling it is today's work. The reconcile window bounds how far back you look; nothing older than the window is ever revisited. Record that once in `assumptions[]` on your first run and never again.
 
@@ -379,11 +385,11 @@ Append to `fleet/observations.jsonl`, one line per routine whose state is anythi
 
 ```json
 {"observed_on":"2026-03-05","window_start":"2026-03-04T07:58:11+07:00","window_end":"2026-03-05T07:50:04+07:00",
- "employee":"«employee slug»","employee_root":"«absolute root path»","routine":"«routine id»",
+ "employee":"«employee slug»","employee_id":"«stable internal id»","employee_root":"«absolute root path»","routine":"«routine id»",
  "state":"stopped-silently","previous_state":"running",
  "records_in_window":0,"eligible_periods":1,"eligible_periods_missed":1,
  "last_record":"2026-02-27","last_status":"ok",
- "fault_key":"«employee slug»--«routine id»--silent-stop",
+ "fault_key":"«employee_id»--«routine id»--silent-stop",
  "evidence":"«employee slug» runlog.jsonl line 812"}
 ```
 
@@ -420,10 +426,10 @@ A state is what a routine is doing. A fault is a state that has gone on long eno
 **The fault key is stable across weeks and it is built once, here:**
 
 ```
-<employee slug>--<routine id>--<fault class>
+<employee_id>--<routine id>--<fault class>
 ```
 
-Lowercased, with every character outside `a-z`, `0-9`, and a hyphen replaced by a hyphen, so it is also a legal filename for the dossier. **It never carries a date and it is never random.** That is the entire point: one fault is one ageing row across weeks, rather than a fresh row every morning that resets its own age and never crosses the seven day line.
+Take `employee_id` from the owning root's fleet-map block. Lowercase it, then replace every character outside `a-z`, `0-9`, and a hyphen with a hyphen, so the key is also a legal filename for a new dossier. **It never carries a date and it is never random.** The display slug and root path remain separate fields. Historical observation keys and dossier paths stay unchanged. A promoted current fleet fault uses the new `employee_id` key, carries the old value as `legacy_fault_key`, and retains the existing dossier path.
 
 For every fault:
 
@@ -456,7 +462,7 @@ Write the whole fault set into `fleet/fleet.json`:
 {"version": 1, "generated_on": "2026-03-05",
  "window": {"start": "2026-03-04T07:58:11+07:00", "end": "2026-03-05T07:50:04+07:00", "hours": 23.9},
  "employees": [
-   {"slug": "«employee slug»", "root": "«absolute root path»", "present": true,
+   {"slug": "«employee slug»", "employee_id": "«stable internal id»", "root": "«absolute root path»", "present": true,
     "paused": false, "paused_since": null, "confirmed_on": "2026-03-05",
     "digest": "«digest filename»", "unreached": false,
     "routines": [
@@ -464,11 +470,11 @@ Write the whole fault set into `fleet/fleet.json`:
        "records_in_window": 1, "last_record": "2026-03-05", "last_status": "ok",
        "cursor_last_moved": "2026-03-05"}]}],
  "faults": [
-   {"fault_key": "«slug»--«routine id»--silent-stop", "class": "silent-stop",
-    "employee": "«employee slug»", "employee_root": "«absolute root path»",
+   {"fault_key": "«employee_id»--«routine id»--silent-stop", "class": "silent-stop",
+    "employee": "«employee slug»", "employee_id": "«stable internal id»", "employee_root": "«absolute root path»",
     "routine": "«routine id»", "first_seen": "2026-02-26", "last_seen": "2026-03-05",
     "periods_open": 7, "evidence": "«employee slug» runlog.jsonl line 812",
-    "blocker": "", "dossier": "dossiers/dossier-«slug»--«routine id»--silent-stop.md",
+    "blocker": "", "dossier": "dossiers/dossier-«employee_id»--«routine id»--silent-stop.md",
     "closed_on": null}]}
 ```
 
@@ -502,9 +508,9 @@ Read every line after `inbox_cursor`. Each line is one of two shapes.
 
 ```json
 {"proposed_by": "cos-fault-dossier", "proposed_on": "2026-03-06", "kind": "resolution",
- "fault_key": "«slug»--«routine id»--failed-twice",
+ "fault_key": "«employee_id»--«routine id»--failed-twice",
  "cleared_by": "«employee slug» runlog.jsonl line 908",
- "dossier": "dossiers/dossier-«slug»--«routine id»--failed-twice.md"}
+ "dossier": "dossiers/dossier-«employee_id»--«routine id»--failed-twice.md"}
 ```
 
 For a `resolution`, hand it to Step 5 and drop the fault from the register. For a `decision`:
@@ -939,7 +945,7 @@ Otherwise render one heading, `## About this kit`, as the last heading in the br
 
 Every other Employee built like this one runs the same monthly check on its own kit and writes its own `state/kit-update.json` under its own root. You already walk every root in `charter/fleet-map.md`, so you are the one place the member can learn, in one line, how much of the fleet is behind. The read is granted in `CONTRACT.md` Appendix A and made in Step 3i: `checked_on`, `installed`, `latest`, and `update`, and nothing else in the file.
 
-**An Employee belongs in the rollup when its file says `update: true` and its `checked_on` is later than `fleet_kit_news_seen[<slug>]` in your own state file, or when that map has no entry for it.** Every other Employee is left out: one with no file, one whose file will not parse, one with `update: false`, one you did not reach this run, one whose block in the map reads `present: false`, and one you already reported for that same `checked_on`. **None of those is a fault and none is reported anywhere**, not in the brief and not in `cos-latest.md`. This Employee's own root is never in the rollup, because the lines above already speak for it.
+**An Employee belongs in the rollup when its file says `update: true` and its `checked_on` is later than `fleet_kit_news_seen[<employee_id>]` in your own state file, or when that map has no entry for it.** Every other Employee is left out: one with no file, one whose file will not parse, one with `update: false`, one you did not reach this run, one whose block in the map reads `present: false`, and one you already reported for that same `checked_on`. **None of those is a fault and none is reported anywhere**, not in the brief and not in `cos-latest.md`. This Employee's own root is never in the rollup, because the lines above already speak for it.
 
 **When at least one Employee belongs, render exactly one line**, under the same `## About this kit` heading, after anything the lines above put there:
 
@@ -951,7 +957,7 @@ Every other Employee built like this one runs the same monthly check on its own 
 
 **The heading is rendered when either half has something to say.** The rollup does not wait for this kit's own monthly check, and this kit's own news does not wait for the rollup. Each half has its own cursor and each advances alone.
 
-**Then record what you reported.** For every Employee named on the line, set `fleet_kit_news_seen[<slug>]` to the `checked_on` you read, and only after the brief is written. That cursor is the whole reason an Employee appears once per monthly check and never daily: tomorrow its `checked_on` is no longer later than the one you hold, and it stays out until its own audit checks again next month. An entry for an Employee that has left the map is kept, never deleted, because a root that comes back should not be announced as though it were new.
+**Then record what you reported.** For every Employee named on the line, set `fleet_kit_news_seen[<employee_id>]` to the `checked_on` you read, and only after the brief is written. That cursor is the whole reason an Employee appears once per monthly check and never daily: tomorrow its `checked_on` is no longer later than the one you hold, and it stays out until its own audit checks again next month. An entry for an Employee that has left the map is kept, never deleted, because a root that comes back should not be announced as though it were new.
 
 **The trap inside the check.** `brief-latest.md` passes through `copy.check`, and the check reads a version followed by a comma and a slug that begins with a counted noun as a count. `1.7.0, sales-employee` fails, and so does `1.7.0, customer-satisfaction-employee`. Where any Employee after the first on the line has such a slug, join the entries with a semicolon and a space instead of a comma and a space. **No other character changes**, and the first entry is never affected because no version sits in front of it.
 

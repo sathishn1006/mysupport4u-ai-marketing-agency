@@ -4,6 +4,8 @@ The repo version tracks the kits. Each employee carries its own `CHANGELOG.md` w
 
 ## 1.9.0, 2026-10-02
 
+- GTM Engineer kit 1.9.1 adds an exact C-001 brief path and a completion check. Details: [GTM changelog](employees/gtm-engineer/CHANGELOG.md).
+
 Prepared for release. GitHub publication and npm publication are separate maintainer steps.
 
 - All eight employees gain verified progress, scoped blockers, bounded experiments, configured handoffs and recoverable claims using the existing 60 routines.
