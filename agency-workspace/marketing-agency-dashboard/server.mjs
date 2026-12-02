@@ -13,7 +13,7 @@ const PUBLIC = join(APP_DIR, 'public');
 const DATA = join(APP_DIR, 'data');
 const TASKS = join(DATA, 'tasks.jsonl');
 const PORT = Number(process.env.AGENCY_DASHBOARD_PORT || 4173);
-const HOST = '127.0.0.1';
+const HOST = process.env.HOST || '0.0.0.0';
 const EMPLOYEE_SLUGS = ['ad-manager-employee', 'chief-of-staff', 'customer-satisfaction-employee', 'gtm-engineer', 'sales-employee', 'seo-employee', 'social-media-employee', 'web-dev-employee'];
 const MEMBER_ROOTS = {
   'ad-manager-employee': 'agency-workspace/employee-workspaces/ad-manager-employee',
