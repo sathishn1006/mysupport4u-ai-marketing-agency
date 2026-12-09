@@ -711,8 +711,6 @@ async function handle(req, res) {
       content: lines.join('\n')
     });
   }
-}
-
   if (req.method === 'POST' && url.pathname === '/api/tasks') {
     let input;
 
