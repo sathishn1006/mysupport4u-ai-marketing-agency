@@ -1,4 +1,3 @@
-
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { readFile, readdir, mkdir, appendFile } from 'node:fs/promises';
@@ -226,7 +225,6 @@ async function getEmployees() {
 
   return employees;
 }
-
 async function getActivity(employees, tasks) {
   const events = [];
 
@@ -454,10 +452,9 @@ async function codexStatus() {
 
   return {
     status: 'Ready',
-    detail: `Groq cloud AI is configured (${process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'}).`
+    detail: `Groq cloud AI is configured (${process.env.GROQ_MODEL || 'openai/gpt-oss-120b'}).`
   };
 }
-
 async function callGroq({ system, prompt }) {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
@@ -477,9 +474,9 @@ async function callGroq({ system, prompt }) {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+          model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
           temperature: 0.4,
-          max_tokens: 3000,
+          max_tokens: 1500,
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: prompt }
@@ -543,23 +540,22 @@ async function runTask(task, employee, routine) {
   await persist(task);
 
   const kit = withinRoot(`employees/${employee.slug}`);
-  const roleText = await maybe(join(kit, 'ROLE.md'));
-  const configText = await maybe(join(kit, 'employee.json'));
+  const roleText = (await maybe(join(kit, 'ROLE.md'))).slice(0, 3500);
   const skillPath = withinRoot(
     `employees/${employee.slug}/routines/${routine.id}/SKILL.md`
   );
-  const routineText = await maybe(skillPath);
+  const routineText = (await maybe(skillPath)).slice(0, 4500);
 
   const system = [
     `You are ${employee.name}, an AI employee at MySupport4U AI Marketing Agency.`,
-    `Your configured role is: ${employee.role}.`,
-    'Follow the supplied role and routine instructions. Produce concrete, useful work for the requested task.',
-    'Never claim to have accessed accounts, websites, analytics, files, sent messages, published content, or completed external actions unless a connected tool actually did so.',
-    'Clearly label assumptions and missing information. Do not invent research findings, statistics, sources, or customer data.',
-    'Return the requested deliverable first, followed by concise execution notes and limitations.',
-    `ROLE INSTRUCTIONS:\n${roleText || 'No ROLE.md available.'}`,
-    `EMPLOYEE CONFIGURATION:\n${configText || 'No employee.json available.'}`,
-    `ROUTINE INSTRUCTIONS:\n${routineText || `No SKILL.md available for routine ${routine.id}. Follow the routine name and role.`}`
+    `Your role: ${employee.role}.`,
+    'Follow the relevant instructions and complete the requested task.',
+    'Never claim external actions were completed unless a connected tool actually performed them.',
+    'Do not invent statistics, sources, research findings or customer data.',
+    'Clearly identify assumptions and limitations.',
+    'Produce a practical, useful deliverable.',
+    `ROLE INSTRUCTIONS:\n${roleText || 'Use your configured role.'}`,
+    `ROUTINE INSTRUCTIONS:\n${routineText || `Follow routine ${routine.id}.`}`
   ].join('\n\n');
 
   try {
@@ -645,7 +641,6 @@ function authorized(req) {
 
   return left.length === right.length && timingSafeEqual(left, right);
 }
-
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
 
@@ -711,6 +706,7 @@ async function handle(req, res) {
       content: lines.join('\n')
     });
   }
+
   if (req.method === 'POST' && url.pathname === '/api/tasks') {
     let input;
 
