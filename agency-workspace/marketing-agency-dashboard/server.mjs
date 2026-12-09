@@ -13,7 +13,7 @@ import {
   sep
 } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   checkGoogleSheets,
   createTaskRecord,
@@ -305,7 +305,7 @@ async function snapshot() {
     reports,
     activity: await getActivity(employees, tasks),
     integrations: {
-      codex,
+      codex: { ...codex, label: 'Groq AI execution' },
       googleSheets: googleSheetsStatus(),
       dailyEmail: {
         status: 'Draft only',
@@ -370,7 +370,6 @@ async function persist(task) {
 
 function codexCommand() {
   const fromEnv = process.env.AGENCY_CODEX_CLI;
-
   if (fromEnv) return fromEnv;
 
   const local = process.env.APPDATA
@@ -410,7 +409,6 @@ function invokeCodex(args, input, cwd, timeoutMs = 20 * 60 * 1000) {
 
     const timer = setTimeout(() => {
       proc.kill();
-
       finish({
         code: 124,
         output: out,
@@ -447,140 +445,144 @@ function invokeCodex(args, input, cwd, timeoutMs = 20 * 60 * 1000) {
 }
 
 async function codexStatus() {
-  const result = await invokeCodex(
-    ['--version'],
-    '',
-    ROOT,
-    5000
-  );
-
-  if (result.code === 0) {
-    const version =
-      result.output.trim().split(/\r?\n/).at(-1) || 'Codex CLI';
-
+  if (!process.env.GROQ_API_KEY) {
     return {
-      status: 'Ready',
-      detail: `${version}. Local Codex CLI is available for employee execution.`
+      status: 'Unavailable',
+      detail: 'GROQ_API_KEY is not configured on the server.'
     };
   }
 
-  const detail =
-    result.error || `Codex CLI exited with code ${result.code}.`;
-
   return {
-    status: 'Unavailable',
-    detail: `Local Codex CLI check failed: ${detail}`
+    status: 'Ready',
+    detail: `Groq cloud AI is configured (${process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'}).`
   };
 }
 
-async function runTask(task, employee, routine) {
-  const memberRoot = withinRoot(MEMBER_ROOTS[employee.slug]);
-  const skill = withinRoot(
-    `employees/${employee.slug}/routines/${routine.id}/SKILL.md`
-  );
-  const employeeKit = withinRoot(`employees/${employee.slug}`);
+async function callGroq({ system, prompt }) {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    throw new Error('GROQ_API_KEY is not configured on the server.');
+  }
 
-  task.startedAt = new Date().toISOString();
-  task.updatedAt = task.startedAt;
-  task.executionStatus = 'Not started';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
 
   try {
-    await createTaskRecord(task);
-    task.sheetSyncStatus = 'synced';
+    const response = await fetch(
+      'https://api.groq.com/openai/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+          temperature: 0.4,
+          max_tokens: 3000,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: prompt }
+          ]
+        }),
+        signal: controller.signal
+      }
+    );
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        (data?.error?.message || `Groq API returned HTTP ${response.status}.`).slice(0, 500)
+      );
+    }
+
+    const output = data?.choices?.[0]?.message?.content;
+
+    if (!output || !String(output).trim()) {
+      throw new Error('Groq returned an empty response.');
+    }
+
+    return String(output).trim();
   } catch (error) {
-    task.status = 'Failed';
-    task.executionStatus = 'Not started';
-    task.sheetSyncStatus = 'failed';
-    task.error =
-      `Employee execution was not started because the Google Sheets start record could not be confirmed: ${error.message}`;
-    task.finishedAt = new Date().toISOString();
-    task.updatedAt = task.finishedAt;
-    await persist(task);
+    if (error.name === 'AbortError') {
+      throw new Error('Groq request timed out after 90 seconds.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function syncTaskToSheets(task, operation) {
+  if (googleSheetsStatus().status !== 'Connected') {
+    task.sheetSyncStatus = 'not_configured';
     return;
   }
 
-  task.status = 'Running';
-  task.executionStatus = 'Running';
-  task.updatedAt = new Date().toISOString();
-  await persist(task);
-
-  const prompt = [
-    'You are the configured AI Employee in this repository. Execute only the selected routine and task below.',
-    `Employee configuration: ${join(employeeKit, 'employee.json')}`,
-    `Employee role instructions: ${join(employeeKit, 'ROLE.md')}`,
-    `Routine instructions: ${skill}`,
-    `Member workspace: ${MEMBER_ROOTS[employee.slug]}`,
-    'Read the repository and member AGENTS.md, CONTRACT.md, RELEASES.md, and routine SKILL.md first. Follow them. Do not send messages, publish, spend, contact people, or make external commitments. Do not claim completion unless the configured routine records its actual result. Work only inside the member workspace. If prerequisites or permissions are unavailable, stop and report the concrete blocker.',
-    `Task description from the dashboard user:\n${task.description}`,
-    'Return a concise account of actual work and any blocker. The dashboard will independently inspect the member run log.'
-  ].join('\n\n');
-
-  const result = await invokeCodex(
-    [
-      'exec',
-      '--ephemeral',
-      '--sandbox',
-      'workspace-write',
-      '-C',
-      memberRoot,
-      '--color',
-      'never',
-      '--json',
-      '-'
-    ],
-    prompt,
-    memberRoot
-  );
-
-  task.finishedAt = new Date().toISOString();
-  task.updatedAt = task.finishedAt;
-  task.output = result.output.slice(-25000);
-  task.error = result.error || '';
-
-  const log = await readJsonl(join(memberRoot, 'runlog.jsonl'));
-
-  const matching = log.filter(
-    row =>
-      row.routine === routine.id &&
-      Date.parse(row.start || row.end || 0) >= Date.parse(task.startedAt)
-  );
-
-  task.runRecord = matching.at(-1) || null;
-
-  if (
-    result.code === 0 &&
-    task.runRecord &&
-    ['ok', 'completed'].includes(
-      String(task.runRecord.status).toLowerCase()
-    )
-  ) {
-    task.executionStatus = 'Completed';
-  } else {
-    task.executionStatus = 'Failed';
-    task.error =
-      task.error ||
-      (
-        result.code !== 0
-          ? `Codex CLI exited with code ${result.code}.`
-          : 'No successful matching run record was written by the employee routine.'
-      );
-  }
-
   try {
-    await updateTaskRecord(task);
-    task.status = task.executionStatus;
+    if (operation === 'create') {
+      await createTaskRecord(task);
+    } else {
+      await updateTaskRecord(task);
+    }
+
     task.sheetSyncStatus = 'synced';
     task.sheetSyncError = '';
   } catch (error) {
-    task.status = 'Sheet Sync Failed';
-    task.sheetSyncStatus = 'retry_pending';
+    task.sheetSyncStatus = 'failed';
     task.sheetSyncError = error.message;
-    task.error = [
-      task.error,
-      `Google Sheets final status update is pending: ${error.message}`
-    ].filter(Boolean).join('\n');
+  }
+}
+
+async function runTask(task, employee, routine) {
+  task.startedAt = new Date().toISOString();
+  task.updatedAt = task.startedAt;
+  task.status = 'Running';
+  task.executionStatus = 'Running';
+  await persist(task);
+
+  const kit = withinRoot(`employees/${employee.slug}`);
+  const roleText = await maybe(join(kit, 'ROLE.md'));
+  const configText = await maybe(join(kit, 'employee.json'));
+  const skillPath = withinRoot(
+    `employees/${employee.slug}/routines/${routine.id}/SKILL.md`
+  );
+  const routineText = await maybe(skillPath);
+
+  const system = [
+    `You are ${employee.name}, an AI employee at MySupport4U AI Marketing Agency.`,
+    `Your configured role is: ${employee.role}.`,
+    'Follow the supplied role and routine instructions. Produce concrete, useful work for the requested task.',
+    'Never claim to have accessed accounts, websites, analytics, files, sent messages, published content, or completed external actions unless a connected tool actually did so.',
+    'Clearly label assumptions and missing information. Do not invent research findings, statistics, sources, or customer data.',
+    'Return the requested deliverable first, followed by concise execution notes and limitations.',
+    `ROLE INSTRUCTIONS:\n${roleText || 'No ROLE.md available.'}`,
+    `EMPLOYEE CONFIGURATION:\n${configText || 'No employee.json available.'}`,
+    `ROUTINE INSTRUCTIONS:\n${routineText || `No SKILL.md available for routine ${routine.id}. Follow the routine name and role.`}`
+  ].join('\n\n');
+
+  try {
+    await syncTaskToSheets(task, 'create');
+
+    const output = await callGroq({
+      system,
+      prompt: `TASK:\n${task.description}\n\nROUTINE ID: ${routine.id}\nROUTINE NAME: ${routine.name || routine.id}\n\nCreate the deliverable now.`
+    });
+
+    task.output = output.slice(0, 25000);
+    task.error = '';
+    task.executionStatus = 'Completed';
+    task.status = 'Completed';
+  } catch (error) {
+    task.error = String(error.message || error).slice(0, 1000);
+    task.executionStatus = 'Failed';
+    task.status = 'Failed';
   }
 
+  task.finishedAt = new Date().toISOString();
+  task.updatedAt = task.finishedAt;
+  await syncTaskToSheets(task, 'update');
   await persist(task);
 }
 
@@ -622,8 +624,38 @@ async function retryPendingSheetUpdates() {
   }
 }
 
+function authorized(req) {
+  const expected = process.env.DASHBOARD_PASSWORD;
+  if (!expected) return true;
+
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Basic ')) return false;
+
+  let decoded = '';
+  try {
+    decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
+  } catch {
+    return false;
+  }
+
+  const separator = decoded.indexOf(':');
+  const supplied = separator >= 0 ? decoded.slice(separator + 1) : '';
+  const left = Buffer.from(supplied);
+  const right = Buffer.from(expected);
+
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
+
+  if (!authorized(req)) {
+    res.writeHead(401, {
+      'WWW-Authenticate': 'Basic realm="MySupport4U Agency", charset="UTF-8"',
+      'Cache-Control': 'no-store'
+    });
+    return res.end('Authentication required.');
+  }
 
   if (req.method === 'GET' && url.pathname === '/api/state') {
     return send(res, 200, await snapshot());
@@ -679,15 +711,80 @@ async function handle(req, res) {
       content: lines.join('\n')
     });
   }
+}
 
-  // Public cloud deployment: task execution remains disabled until
-  // a secure cloud execution bridge and authentication are configured.
-  if (
-    req.method === 'POST' &&
-    url.pathname === '/api/tasks'
-  ) {
-    return send(res, 403, {
-      error: 'Cloud task execution is not enabled yet. Task assignment is temporarily disabled.'
+  if (req.method === 'POST' && url.pathname === '/api/tasks') {
+    let input;
+
+    try {
+      input = await bodyJson(req);
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
+
+    const employeeSlug = String(
+      input.employeeSlug || input.employee || input.employeeId || ''
+    ).trim();
+
+    const description = String(
+      input.description || input.task || input.prompt || ''
+    ).trim();
+
+    const employee = (await getEmployees()).find(
+      item =>
+        item.slug === employeeSlug ||
+        item.name === employeeSlug
+    );
+
+    if (!employee) {
+      return send(res, 400, { error: 'Select a valid AI employee.' });
+    }
+
+    if (!description || description.length > 10000) {
+      return send(res, 400, {
+        error: 'Enter a task between 1 and 10,000 characters.'
+      });
+    }
+
+    const routine = employee.routines.find(
+      item => item.id === input.routineId
+    ) || employee.routines[0];
+
+    if (!routine) {
+      return send(res, 400, {
+        error: 'No configured routine is available for this employee.'
+      });
+    }
+
+    const task = {
+      id: randomUUID(),
+      employeeSlug: employee.slug,
+      employeeName: employee.name,
+      routineId: routine.id,
+      description,
+      status: 'Queued',
+      executionStatus: 'Queued',
+      output: '',
+      error: '',
+      sheetSyncStatus: 'pending',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    await persist(task);
+
+    runTask(task, employee, routine).catch(async error => {
+      task.status = 'Failed';
+      task.executionStatus = 'Failed';
+      task.error = String(error.message || error);
+      task.finishedAt = new Date().toISOString();
+      task.updatedAt = task.finishedAt;
+      await persist(task).catch(() => {});
+    });
+
+    return send(res, 202, {
+      message: 'Task accepted for AI processing.',
+      task
     });
   }
 
@@ -706,30 +803,27 @@ async function handle(req, res) {
     req.method === 'GET' &&
     url.pathname === '/api/integrations'
   ) {
-    return send(
-      res,
-      200,
-      (await snapshot()).integrations
-    );
+    return send(res, 200, (await snapshot()).integrations);
   }
 
   if (req.method === 'GET') {
-    const path =
-      url.pathname === '/'
+    let path;
+
+    try {
+      path = url.pathname === '/'
         ? '/index.html'
         : decodeURIComponent(url.pathname);
+    } catch {
+      return send(res, 400, 'Invalid path', 'text/plain; charset=utf-8');
+    }
 
     if (path.includes('..') || path.includes('\\')) {
-      return send(
-        res,
-        400,
-        'Invalid path',
-        'text/plain; charset=utf-8'
-      );
+      return send(res, 400, 'Invalid path', 'text/plain; charset=utf-8');
     }
 
     try {
-      const body = await text(join(PUBLIC, path.slice(1)));
+      const filePath = join(PUBLIC, path.slice(1));
+      const body = await text(filePath);
 
       return send(
         res,
@@ -738,34 +832,32 @@ async function handle(req, res) {
         mime[extname(path)] || 'application/octet-stream'
       );
     } catch {
-      return send(
-        res,
-        404,
-        'Not found',
-        'text/plain; charset=utf-8'
-      );
+      return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
     }
   }
 
-  return send(res, 405, {
-    error: 'Method not allowed.'
-  });
+  return send(res, 405, { error: 'Method not allowed.' });
 }
 
 await mkdir(DATA, { recursive: true });
 
 const server = createServer((req, res) => {
-  handle(req, res).catch(error =>
-    send(res, 500, { error: error.message })
-  );
+  handle(req, res).catch(error => {
+    console.error('Dashboard request failed:', error);
+    if (!res.headersSent) {
+      send(res, 500, { error: 'Internal server error.' });
+    } else {
+      res.end();
+    }
+  });
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(
-    `MySupport4U dashboard listening on ${HOST}:${PORT}`
-  );
+  console.log(`MySupport4U dashboard listening on ${HOST}:${PORT}`);
 });
 
 setInterval(() => {
-  retryPendingSheetUpdates().catch(() => {});
+  retryPendingSheetUpdates().catch(error => {
+    console.error('Google Sheets retry failed:', error.message);
+  });
 }, 30000).unref();
