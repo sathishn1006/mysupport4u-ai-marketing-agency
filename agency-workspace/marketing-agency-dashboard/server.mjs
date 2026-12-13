@@ -3,13 +3,7 @@ import { spawn } from 'node:child_process';
 import { readFile, readdir, mkdir, appendFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import {
-  resolve,
-  join,
-  extname,
-  basename,
-  relative,
-  isAbsolute,
-  sep
+  resolve, join, extname, basename, relative, isAbsolute, sep
 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
@@ -26,9 +20,7 @@ const PUBLIC = join(APP_DIR, 'public');
 const DATA = join(APP_DIR, 'data');
 const TASKS = join(DATA, 'tasks.jsonl');
 
-const PORT = Number(
-  process.env.PORT || process.env.AGENCY_DASHBOARD_PORT || 4173
-);
+const PORT = Number(process.env.PORT || process.env.AGENCY_DASHBOARD_PORT || 4173);
 const HOST = process.env.HOST || '0.0.0.0';
 
 const EMPLOYEE_SLUGS = [
@@ -82,11 +74,7 @@ function withinRoot(path) {
   const abs = resolve(ROOT, path);
   const rel = relative(ROOT, abs);
 
-  if (
-    rel === '..' ||
-    rel.startsWith('..' + sep) ||
-    isAbsolute(rel)
-  ) {
+  if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
     throw new Error('Path outside project root');
   }
 
@@ -95,27 +83,19 @@ function withinRoot(path) {
 
 async function readJsonl(path) {
   const raw = await maybe(path);
-
-  return raw
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .flatMap(line => {
-      try {
-        return [JSON.parse(line)];
-      } catch {
-        return [];
-      }
-    });
+  return raw.split(/\r?\n/).filter(Boolean).flatMap(line => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
 }
 
 async function appTasks() {
   const snapshots = await readJsonl(TASKS);
   const latest = new Map();
-
-  for (const task of snapshots) {
-    latest.set(task.id, task);
-  }
-
+  for (const task of snapshots) latest.set(task.id, task);
   return [...latest.values()];
 }
 
@@ -144,10 +124,7 @@ async function listReports() {
   return paths
     .filter(([, path]) => existsSync(withinRoot(path)))
     .map(([title, path, type, employee]) => ({
-      title,
-      path,
-      type,
-      employee
+      title, path, type, employee
     }));
 }
 
@@ -455,8 +432,10 @@ async function codexStatus() {
     detail: `Groq cloud AI is configured (${process.env.GROQ_MODEL || 'openai/gpt-oss-120b'}).`
   };
 }
+
 async function callGroq({ system, prompt }) {
   const apiKey = process.env.GROQ_API_KEY;
+
   if (!apiKey) {
     throw new Error('GROQ_API_KEY is not configured on the server.');
   }
@@ -531,7 +510,6 @@ async function syncTaskToSheets(task, operation) {
     task.sheetSyncError = error.message;
   }
 }
-
 async function runTask(task, employee, routine) {
   task.startedAt = new Date().toISOString();
   task.updatedAt = task.startedAt;
@@ -541,9 +519,11 @@ async function runTask(task, employee, routine) {
 
   const kit = withinRoot(`employees/${employee.slug}`);
   const roleText = (await maybe(join(kit, 'ROLE.md'))).slice(0, 3500);
+
   const skillPath = withinRoot(
     `employees/${employee.slug}/routines/${routine.id}/SKILL.md`
   );
+
   const routineText = (await maybe(skillPath)).slice(0, 4500);
 
   const system = [
@@ -578,8 +558,84 @@ async function runTask(task, employee, routine) {
 
   task.finishedAt = new Date().toISOString();
   task.updatedAt = task.finishedAt;
+
   await syncTaskToSheets(task, 'update');
   await persist(task);
+}
+
+// Ask Groq to choose the best configured employee and routine.
+async function routeTaskWithAI(description, employees) {
+  const available = employees.filter(employee =>
+    employee.routines.length > 0
+  );
+
+  if (!available.length) {
+    throw new Error('No configured AI employee is available.');
+  }
+
+  const candidates = available.map(employee => ({
+    slug: employee.slug,
+    name: employee.name,
+    role: employee.role,
+    responsibilities: employee.responsibilities,
+    routines: employee.routines.map(routine => ({
+      id: routine.id
+    }))
+  }));
+
+  const answer = await callGroq({
+    system: [
+      'You are the Project Manager of MySupport4U AI Marketing Agency.',
+      'Choose the most suitable employee and one of their existing routines.',
+      'Only use the employee slugs and routine IDs supplied.',
+      'Never invent an employee or routine.',
+      'For general planning and coordination, choose chief-of-staff if available.',
+      'Return only valid JSON with keys employeeSlug, routineId and reason.'
+    ].join(' '),
+    prompt: [
+      'USER TASK:',
+      description,
+      '',
+      'AVAILABLE EMPLOYEES:',
+      JSON.stringify(candidates, null, 2)
+    ].join('\n')
+  });
+
+  let decision;
+
+  try {
+    const cleaned = answer
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '');
+
+    decision = JSON.parse(cleaned);
+  } catch {
+    throw new Error('Could not understand the AI employee assignment.');
+  }
+
+  const employee = available.find(
+    item => item.slug === decision.employeeSlug
+  );
+
+  if (!employee) {
+    throw new Error('The selected AI employee is not configured.');
+  }
+
+  const routine = employee.routines.find(
+    item => item.id === decision.routineId
+  );
+
+  if (!routine) {
+    throw new Error('The selected routine is not configured.');
+  }
+
+  return {
+    employee,
+    routine,
+    reason: String(
+      decision.reason || 'Selected based on your task description.'
+    ).slice(0, 500)
+  };
 }
 
 const sheetRetrying = new Set();
@@ -628,6 +684,7 @@ function authorized(req) {
   if (!header.startsWith('Basic ')) return false;
 
   let decoded = '';
+
   try {
     decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
   } catch {
@@ -707,6 +764,8 @@ async function handle(req, res) {
     });
   }
 
+  // Accept a plain-English task and let the AI Project Manager
+  // select the employee and routine automatically.
   if (req.method === 'POST' && url.pathname === '/api/tasks') {
     let input;
 
@@ -716,70 +775,67 @@ async function handle(req, res) {
       return send(res, 400, { error: error.message });
     }
 
-    const employeeSlug = String(
-      input.employeeSlug || input.employee || input.employeeId || ''
-    ).trim();
-
     const description = String(
       input.description || input.task || input.prompt || ''
     ).trim();
 
-    const employee = (await getEmployees()).find(
-      item =>
-        item.slug === employeeSlug ||
-        item.name === employeeSlug
-    );
-
-    if (!employee) {
-      return send(res, 400, { error: 'Select a valid AI employee.' });
-    }
-
-    if (!description || description.length > 10000) {
+    if (description.length < 8 || description.length > 10000) {
       return send(res, 400, {
-        error: 'Enter a task between 1 and 10,000 characters.'
+        error: 'Please enter a task between 8 and 10,000 characters.'
       });
     }
 
-    const routine = employee.routines.find(
-      item => item.id === input.routineId
-    ) || employee.routines[0];
+    try {
+      const employees = await getEmployees();
 
-    if (!routine) {
+      const assignment = await routeTaskWithAI(
+        description,
+        employees
+      );
+
+      const { employee, routine, reason } = assignment;
+
+      const task = {
+        id: randomUUID(),
+        employeeSlug: employee.slug,
+        employeeName: employee.name,
+        routineId: routine.id,
+        assignmentReason: reason,
+        description,
+        status: 'Queued',
+        executionStatus: 'Queued',
+        output: '',
+        error: '',
+        sheetSyncStatus: 'pending',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      await persist(task);
+
+      runTask(task, employee, routine).catch(async error => {
+        task.status = 'Failed';
+        task.executionStatus = 'Failed';
+        task.error = String(error.message || error);
+        task.finishedAt = new Date().toISOString();
+        task.updatedAt = task.finishedAt;
+        await persist(task).catch(() => {});
+      });
+
+      return send(res, 202, {
+        message: 'Your task has been assigned to the right AI employee.',
+        assignment: {
+          employee: employee.name,
+          routine: routine.id,
+          reason
+        },
+        task
+      });
+    } catch (error) {
       return send(res, 400, {
-        error: 'No configured routine is available for this employee.'
+        error: error.message || 'Could not assign your task.'
       });
     }
-
-    const task = {
-      id: randomUUID(),
-      employeeSlug: employee.slug,
-      employeeName: employee.name,
-      routineId: routine.id,
-      description,
-      status: 'Queued',
-      executionStatus: 'Queued',
-      output: '',
-      error: '',
-      sheetSyncStatus: 'pending',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    await persist(task);
-
-    runTask(task, employee, routine).catch(async error => {
-      task.status = 'Failed';
-      task.executionStatus = 'Failed';
-      task.error = String(error.message || error);
-      task.finishedAt = new Date().toISOString();
-      task.updatedAt = task.finishedAt;
-      await persist(task).catch(() => {});
-    });
-
-    return send(res, 202, {
-      message: 'Task accepted for AI processing.',
-      task
-    });
   }
 
   if (
@@ -838,6 +894,7 @@ await mkdir(DATA, { recursive: true });
 const server = createServer((req, res) => {
   handle(req, res).catch(error => {
     console.error('Dashboard request failed:', error);
+
     if (!res.headersSent) {
       send(res, 500, { error: 'Internal server error.' });
     } else {
