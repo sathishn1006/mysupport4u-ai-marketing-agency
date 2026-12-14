@@ -562,7 +562,6 @@ async function runTask(task, employee, routine) {
   await syncTaskToSheets(task, 'update');
   await persist(task);
 }
-
 // Ask Groq to choose the best configured employee and routine.
 async function routeTaskWithAI(description, employees) {
   const available = employees.filter(employee =>
@@ -585,12 +584,22 @@ async function routeTaskWithAI(description, employees) {
 
   const answer = await callGroq({
     system: [
-      'You are the Project Manager of MySupport4U AI Marketing Agency.',
-      'Choose the most suitable employee and one of their existing routines.',
-      'Only use the employee slugs and routine IDs supplied.',
-      'Never invent an employee or routine.',
-      'For general planning and coordination, choose chief-of-staff if available.',
-      'Return only valid JSON with keys employeeSlug, routineId and reason.'
+      'You are the task-routing Project Manager of MySupport4U AI Marketing Agency.',
+      'Your main job is to assign each task to the most relevant specialist, not automatically to the Chief of Staff.',
+      'SPECIALIST ROUTING RULES:',
+      '- Market research, competitor research, customer research, audience research, market sizing, positioning, go-to-market strategy, and industry analysis: choose gtm-engineer.',
+      '- Search engine optimisation, keyword research, website search visibility, technical SEO, and answer-engine optimisation: choose seo-employee.',
+      '- Social media strategy, social posts, community engagement, and social calendars: choose social-media-employee.',
+      '- Paid advertising, campaign setup, ad copy, media buying, and campaign optimisation: choose ad-manager-employee.',
+      '- Website development, landing pages, web design implementation, and website technical changes: choose web-dev-employee.',
+      '- Sales prospecting, lead generation, outreach, and sales pipeline tasks: choose sales-employee.',
+      '- Customer support, customer satisfaction, feedback, and support replies: choose customer-satisfaction-employee.',
+      '- Agency-wide planning, cross-team coordination, task delegation across multiple specialists, and executive summaries: choose chief-of-staff.',
+      'When a task clearly matches one specialist, that specialist MUST be selected. Do not select Chief of Staff merely because a task is broad or uses the word research.',
+      'If a task genuinely spans several specialties, choose the single best primary specialist; choose Chief of Staff only when coordination across employees is the main deliverable.',
+      'Choose a routine belonging to the selected employee that most closely matches the requested work. Never choose a routine based only on its name if another routine is a closer match.',
+      'Only use employee slugs and routine IDs supplied in the candidate list. Never invent an employee or routine.',
+      'Return only valid JSON with keys employeeSlug, routineId and reason. The reason must briefly explain the task-to-specialist match.'
     ].join(' '),
     prompt: [
       'USER TASK:',
@@ -637,7 +646,6 @@ async function routeTaskWithAI(description, employees) {
     ).slice(0, 500)
   };
 }
-
 const sheetRetrying = new Set();
 
 async function retryPendingSheetUpdates() {
