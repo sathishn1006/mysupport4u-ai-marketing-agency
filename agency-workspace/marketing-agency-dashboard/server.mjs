@@ -624,6 +624,13 @@ async function routeTaskWithAI(description, employees) {
       '- Agency-wide planning, cross-team coordination, task delegation across multiple specialists, and executive summaries: choose chief-of-staff.',
       'When a task clearly matches one specialist, that specialist MUST be selected. Do not select Chief of Staff merely because a task is broad or uses the word research.',
       'If a task genuinely spans several specialties, choose the single best primary specialist; choose Chief of Staff only when coordination across employees is the main deliverable.',
+      'ROUTINE SELECTION RULES:',
+      '- First identify the deliverable the user wants: ideas, strategy, research, a plan, written content, an audit, a report, a draft, or an operational check.',
+      '- For requests to CREATE, WRITE, DESIGN, PLAN, ANALYSE, RESEARCH, or REVIEW something, choose the employee routine that produces that requested deliverable. Do not choose a daily standup, calendar standup, inbox sweep, publish run, or other recurring maintenance routine unless the user explicitly asks for that operation.',
+      '- Choose standup routines only when the user asks for a daily or weekly status check, work queue review, calendar reconciliation, or operational summary.',
+      '- Choose publish, send, or launch routines only when the user explicitly requests publishing, sending, or launching. Drafting content is not permission to publish it.',
+      '- For a general marketing brainstorm or marketing plan, choose the closest strategy, intake, research, or planning routine, not a publishing or monitoring routine.',
+      '- If no routine is a good match, choose the closest safe routine and explain the limitation in the reason. Never invent a routine.',
       'Choose a routine belonging to the selected employee that most closely matches the requested work. Never choose a routine based only on its name if another routine is a closer match.',
       'Only use employee slugs and routine IDs supplied in the candidate list. Never invent an employee or routine.',
       'Return only valid JSON with keys employeeSlug, routineId and reason. The reason must briefly explain the task-to-specialist match.'
