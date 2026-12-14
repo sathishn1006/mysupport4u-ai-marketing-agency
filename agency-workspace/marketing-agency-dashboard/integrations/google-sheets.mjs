@@ -2,6 +2,7 @@ const ENDPOINT_ENV = 'AGENCY_SHEETS_WEBAPP_URL';
 const SECRET_ENV = 'AGENCY_SHEETS_SHARED_SECRET';
 let health = { status: 'Not configured', detail: 'Set the server-side Apps Script URL and shared secret to enable task logging.' };
 let preflightPassed = false;
+let taskHistoryCache = { fetchedAt: 0, tasks: null };
 
 function settings() {
   const url = process.env[ENDPOINT_ENV]?.trim();
@@ -71,6 +72,32 @@ export async function createTaskRecord(task) {
     health = { status: 'Connected', detail: 'Task Ledger accepted a task record.' };
     return result;
   } catch (error) { health = { status: 'Unavailable', detail: error.message }; throw error; }
+}
+
+export async function listTaskRecords() {
+  // The dashboard polls state frequently; cache the ledger briefly to avoid
+  // repeatedly calling Apps Script while still refreshing history regularly.
+  if (taskHistoryCache.tasks && Date.now() - taskHistoryCache.fetchedAt < 30000) {
+    return taskHistoryCache.tasks;
+  }
+  const result = await request('list');
+  if (!Array.isArray(result.tasks)) throw new Error('Google Sheets returned an invalid task history.');
+  health = { status: 'Connected', detail: `Task Ledger connected. ${result.tasks.length} saved task records are available.` };
+  taskHistoryCache = { fetchedAt: Date.now(), tasks: result.tasks.map(task => ({
+    id: String(task.taskId || task.id || task.rowNumber),
+    employeeName: String(task.agentName || task.employeeName || 'AI employee'),
+    description: String(task.taskPerformed || task.description || 'Task recorded in Google Sheets'),
+    status: String(task.outputStatus || task.status || 'Recorded'),
+    executionStatus: String(task.outputStatus || task.status || 'Recorded'),
+    detail: String(task.executionDetail || task.detail || 'Saved in Google Sheets. Full AI response may not be available in the ledger.'),
+    output: '',
+    createdAt: String(task.timestamp || ''),
+    updatedAt: String(task.timestamp || ''),
+    sheetSyncStatus: 'synced',
+    source: 'Google Sheets',
+    sheetRow: Number(task.rowNumber || 0)
+  })) };
+  return taskHistoryCache.tasks;
 }
 
 export async function updateTaskRecord(task) {
