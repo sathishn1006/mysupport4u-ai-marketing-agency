@@ -17,6 +17,7 @@ function doPost(e) {
 
     var operation = String(input.operation || '');
     if (operation === 'validate') return validateLedger(properties);
+    if (operation === 'list') return listRecords(properties);
     if (operation !== 'create' && operation !== 'update') {
       return jsonResponse({ ok: false, error: 'Unsupported operation.' });
     }
@@ -34,6 +35,50 @@ function doPost(e) {
   } catch (error) {
     return jsonResponse({ ok: false, error: safeError(error) });
   }
+}
+
+
+function listRecords(properties) {
+  var sheet = openLedger(properties);
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return jsonResponse({ ok: true, tasks: [] });
+
+  var lastColumn = sheet.getLastColumn();
+  var values = sheet.getRange(1, 1, lastRow, lastColumn).getDisplayValues();
+  var headers = values[0].map(function (value) { return String(value || '').trim().toLowerCase(); });
+  function column(names) {
+    for (var i = 0; i < names.length; i++) {
+      var index = headers.indexOf(names[i].toLowerCase());
+      if (index >= 0) return index;
+    }
+    return -1;
+  }
+  var timestampCol = column(['timestamp', 'date']);
+  var agentCol = column(['agent name', 'employee name', 'employee']);
+  var taskCol = column(['task performed', 'task', 'task description']);
+  var statusCol = column(['output status', 'status']);
+  var idCol = column(['internal task id', 'task id', 'taskid']);
+  var detailCol = column(['execution detail', 'details', 'execution notes']);
+  if (timestampCol < 0 || agentCol < 0 || taskCol < 0 || statusCol < 0) {
+    throw new Error('Task Ledger is missing one or more required columns.');
+  }
+
+  var tasks = [];
+  for (var row = 1; row < values.length; row++) {
+    var cells = values[row];
+    if (!cells[taskCol] && !cells[agentCol]) continue;
+    tasks.push({
+      rowNumber: row + 1,
+      timestamp: cells[timestampCol] || '',
+      agentName: cells[agentCol] || 'AI employee',
+      taskPerformed: cells[taskCol] || 'Task recorded',
+      outputStatus: cells[statusCol] || 'Recorded',
+      taskId: idCol >= 0 && cells[idCol] ? cells[idCol] : 'ledger-row-' + (row + 1),
+      executionDetail: detailCol >= 0 ? cells[detailCol] || '' : ''
+    });
+  }
+  tasks.reverse();
+  return jsonResponse({ ok: true, tasks: tasks, detail: 'Task history loaded from the Google Sheets ledger.' });
 }
 
 function validateLedger(properties) {
