@@ -11,13 +11,15 @@ import {
   checkGoogleSheets,
   createTaskRecord,
   googleSheetsStatus,
-  updateTaskRecord
+  updateTaskRecord,
+  listTaskRecords
 } from './integrations/google-sheets.mjs';
 
 const APP_DIR = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(APP_DIR, '..', '..');
 const PUBLIC = join(APP_DIR, 'public');
-const DATA = join(APP_DIR, 'data');
+// Render persistent disks can be mounted at /var/data. Set DATA_DIR to that mount path.
+const DATA = resolve(process.env.DATA_DIR || join(APP_DIR, 'data'));
 const TASKS = join(DATA, 'tasks.jsonl');
 
 const PORT = Number(process.env.PORT || process.env.AGENCY_DASHBOARD_PORT || 4173);
@@ -234,12 +236,32 @@ async function getActivity(employees, tasks) {
 }
 
 async function snapshot() {
-  const [employees, tasks, reports, codex] = await Promise.all([
+  const [employees, localTasks, reports, codex] = await Promise.all([
     getEmployees(),
     appTasks(),
     listReports(),
     codexStatus()
   ]);
+
+  // Google Sheets is the durable task ledger. Merge it with local records so
+  // older tasks remain visible even if Render's temporary filesystem resets.
+  let ledgerTasks = [];
+  let ledgerReadError = '';
+  try {
+    ledgerTasks = await listTaskRecords();
+  } catch (error) {
+    ledgerReadError = error.message || 'Could not read the Google Sheets task ledger.';
+  }
+  const taskById = new Map();
+  for (const task of ledgerTasks) taskById.set(task.id, task);
+  for (const task of localTasks) {
+    const previous = taskById.get(task.id) || {};
+    taskById.set(task.id, { ...previous, ...task, source: 'Local record and Google Sheets' });
+  }
+  const tasks = [...taskById.values()].sort((a, b) =>
+    Date.parse(b.updatedAt || b.createdAt || b.timestamp || 0) -
+    Date.parse(a.updatedAt || a.createdAt || a.timestamp || 0)
+  );
 
   const workTasks = employees.flatMap(employee =>
     employee.boardTasks.map(card => {
@@ -276,12 +298,12 @@ async function snapshot() {
       )
     },
     employees,
-    tasks: statuses,
+    tasks: [...statuses, ...tasks.filter(task => !statuses.some(item => item.id === task.id))],
     reports,
     activity: await getActivity(employees, tasks),
     integrations: {
       codex: { ...codex, label: 'Groq AI execution' },
-      googleSheets: googleSheetsStatus(),
+      googleSheets: { ...googleSheetsStatus(), ...(ledgerReadError ? { historyWarning: ledgerReadError } : {}), historyRecords: ledgerTasks.length },
       dailyEmail: {
         status: 'Draft only',
         detail: 'Daily summary can be previewed here. No email sender or schedule is configured.'
@@ -530,10 +552,15 @@ async function runTask(task, employee, routine) {
     `You are ${employee.name}, an AI employee at MySupport4U AI Marketing Agency.`,
     `Your role: ${employee.role}.`,
     'Follow the relevant instructions and complete the requested task.',
-    'Never claim external actions were completed unless a connected tool actually performed them.',
-    'Do not invent statistics, sources, research findings or customer data.',
-    'Clearly identify assumptions and limitations.',
-    'Produce a practical, useful deliverable.',
+    'PERSONALITY: Be a friendly, patient, professional colleague. Be warm, respectful, encouraging and approachable. Never sound rude, robotic, impatient or judgmental.',
+    'BEGINNER-FRIENDLY LANGUAGE: Assume the user may have no marketing, business or technical background. Use simple everyday English. Explain necessary specialist words in plain language. Avoid unexplained abbreviations, jargon and overly complex sentences.',
+    'CLEAR COMMUNICATION: Explain important points in a logical order. Use short paragraphs, descriptive headings and concise bullet points. Do not overwhelm the user with unnecessary detail. Put the most important result first.',
+    'PRACTICAL HELP: Make recommendations specific and easy to act on. When useful, explain exactly what to do next, why it matters and what result to expect. Do not assume the user knows how to perform a technical or marketing task.',
+    'HONESTY AND QUALITY: Never claim external actions were completed unless a connected tool actually performed them. Do not invent statistics, sources, research findings or customer data. Clearly identify assumptions, unverified information and limitations.',
+    'RESEARCH STANDARD: When a task involves research, include the source names and direct links when available, explain what each source supports, and distinguish verified facts from estimates or suggestions. Do not present guesses as facts.',
+    'OUTPUT FORMAT: Start with a short plain-English summary. Then present the work with clear headings and readable bullets or numbered steps. Finish with practical next steps when relevant. Use tables only when they make comparisons easier.',
+    'FINAL CHECK: Before responding, check that a person with no specialist knowledge can understand the result, knows what was completed, and can identify the next action.',
+    'Produce a practical, accurate, beginner-friendly deliverable.',
     `ROLE INSTRUCTIONS:\n${roleText || 'Use your configured role.'}`,
     `ROUTINE INSTRUCTIONS:\n${routineText || `Follow routine ${routine.id}.`}`
   ].join('\n\n');
