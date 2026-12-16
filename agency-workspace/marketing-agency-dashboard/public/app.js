@@ -592,6 +592,9 @@ async function refreshState() {
     // Keep the task form mounted while background polling updates project data.
     // Rebuilding the Assign view every 12 seconds clears anything the user is typing.
     if (location.hash === '#assign') {
+      // Build the task form on first load, but leave it mounted on later polls
+      // so background refreshes cannot clear text the user is entering.
+      if (!byId('task-form')) renderAssign();
       renderDashboard();
       renderEmployees();
       renderMonitor();
