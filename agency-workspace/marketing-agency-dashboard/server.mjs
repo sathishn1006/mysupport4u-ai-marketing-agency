@@ -36,16 +36,12 @@ const EMPLOYEE_SLUGS = [
   'web-dev-employee'
 ];
 
-const MEMBER_ROOTS = {
-  'ad-manager-employee': 'agency-workspace/employee-workspaces/ad-manager-employee',
-  'chief-of-staff': 'agency-workspace/chief-of-staff',
-  'customer-satisfaction-employee': 'agency-workspace/employee-workspaces/customer-satisfaction-employee',
-  'gtm-engineer': 'employees/gtm-engineer',
-  'sales-employee': 'agency-workspace/employee-workspaces/sales-employee',
-  'seo-employee': 'agency-workspace/employee-workspaces/seo-employee',
-  'social-media-employee': 'agency-workspace/employee-workspaces/social-media-employee',
-  'web-dev-employee': 'agency-workspace/employee-workspaces/web-dev-employee'
-};
+const MEMBER_ROOTS = Object.fromEntries(
+  EMPLOYEE_SLUGS.map(slug => [
+    slug,
+    `agency-workspace/employee-workspaces/${slug}`
+  ])
+);
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -152,6 +148,9 @@ async function getEmployees() {
     const runtime = Boolean(member && existsSync(member));
     const hasBoard = runtime && existsSync(join(member, 'board', 'board.json'));
     const hasRunlog = runtime && existsSync(join(member, 'runlog.jsonl'));
+    const routinesReady = config.routines.every(routine =>
+      existsSync(join(kit, 'routines', routine.id, 'SKILL.md'))
+    );
 
     const board = hasBoard
       ? await json(join(member, 'board', 'board.json'))
@@ -188,11 +187,13 @@ async function getEmployees() {
       })),
       memberWorkspace: memberRel,
       operationalWorkspace: runtime,
-      status: !runtime
-        ? 'Configuration only'
+      dashboardStatus: routinesReady ? 'Role configured' : 'Kit incomplete',
+      workspaceStatus: !runtime
+        ? 'Not installed'
         : hasBoard || hasRunlog
           ? 'Workspace active'
-          : 'Installed, setup pending',
+          : 'Setup pending',
+      status: routinesReady ? 'Role configured' : 'Kit incomplete',
       boardTasks: board?.cards || [],
       recentRuns: runlog.slice(-8).reverse(),
       runCount: runlog.length,
