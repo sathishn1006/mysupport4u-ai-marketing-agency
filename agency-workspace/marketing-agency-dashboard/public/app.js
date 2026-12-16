@@ -467,6 +467,18 @@ function renderReports() {
         </article>
       `).join('')}
     </div>
+    ${state.reports.filter(r => r.format === 'pdf').map(r => `
+      <article class="card report-pdf-actions">
+        <div>
+          <strong>${esc(r.title)}</strong>
+          <p>Download a copy or open it in your browser's PDF viewer to print.</p>
+        </div>
+        <div class="report-actions">
+          <a class="secondary" href="/api/reports/${encodeURIComponent(r.id)}/pdf?download=1">Download PDF</a>
+          <button class="primary" data-print-report="${esc(r.id)}">Print</button>
+        </div>
+      </article>
+    `).join('')}
     ${state.reports.length ? '' : '<div class="card empty">No report artifacts were found.</div>'}`;
 }
 
@@ -705,7 +717,13 @@ async function openReport(name) {
         <span class="report-icon">▤</span>
         <div><h2>${esc(report.title)}</h2><p>${esc(report.path)} · ${esc(report.employee)}</p></div>
       </div>
-      <pre class="report-content">${esc(report.content)}</pre>`);
+      ${report.format === 'pdf' ? `
+        <p>This report opens in the browser PDF viewer, where you can print it.</p>
+        <div class="report-actions">
+          <a class="secondary" href="/api/reports/${encodeURIComponent(report.id)}/pdf?download=1">Download PDF</a>
+          <button class="primary" data-print-report="${esc(report.id)}">Print</button>
+        </div>
+      ` : `<pre class="report-content">${esc(report.content)}</pre>`}`);
   } catch (error) {
     showBanner(error.message, 'error');
   }
@@ -748,6 +766,13 @@ document.addEventListener('click', event => {
   const report = event.target.closest('[data-report]');
   if (report) {
     openReport(report.dataset.report);
+    return;
+  }
+
+  const printReport = event.target.closest('[data-print-report]');
+  if (printReport) {
+    const reportId = encodeURIComponent(printReport.dataset.printReport);
+    window.open(`/api/reports/${reportId}/pdf`, '_blank', 'noopener');
     return;
   }
 

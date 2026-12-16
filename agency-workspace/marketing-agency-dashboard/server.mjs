@@ -97,33 +97,64 @@ async function appTasks() {
   return [...latest.values()];
 }
 
-async function listReports() {
-  const paths = [
-    [
-      'C-001 Latvia SMB market research',
-      'employees/gtm-engineer/research/mysupport4u-latvia-smb-market-brief.md',
-      'Market research',
-      'GTM Engineer'
-    ],
-    [
-      'Chief of Staff daily brief',
-      'agency-workspace/chief-of-staff/brief-latest.md',
-      'Project brief',
-      'Chief of Staff'
-    ],
-    [
-      'Chief of Staff dated brief',
-      'agency-workspace/chief-of-staff/briefs/brief-2026-11-04.md',
-      'Project brief',
-      'Chief of Staff'
-    ]
-  ];
+const REPORTS = [
+  {
+    id: 'latvia-smb-market-brief',
+    title: 'C-001 Latvia SMB market research',
+    path: 'employees/gtm-engineer/research/mysupport4u-latvia-smb-market-brief.md',
+    type: 'Market research',
+    employee: 'GTM Engineer',
+    format: 'markdown'
+  },
+  {
+    id: 'chief-of-staff-daily-brief',
+    title: 'Chief of Staff daily brief',
+    path: 'agency-workspace/chief-of-staff/brief-latest.md',
+    type: 'Project brief',
+    employee: 'Chief of Staff',
+    format: 'markdown'
+  },
+  {
+    id: 'chief-of-staff-dated-brief',
+    title: 'Chief of Staff dated brief',
+    path: 'agency-workspace/chief-of-staff/briefs/brief-2026-11-04.md',
+    type: 'Project brief',
+    employee: 'Chief of Staff',
+    format: 'markdown'
+  },
+  {
+    id: 'hotbox-management-coordination-plan',
+    title: 'The HotBox Bistro management coordination plan',
+    path: 'chief-of-staff-workspace/deliverables/the-hotbox-bistro/management-coordination-plan.pdf',
+    type: 'PDF report',
+    employee: 'Chief of Staff',
+    format: 'pdf',
+    filename: 'hotbox-bistro-management-coordination-plan.pdf'
+  }
+];
 
-  return paths
-    .filter(([, path]) => existsSync(withinRoot(path)))
-    .map(([title, path, type, employee]) => ({
-      title, path, type, employee
+async function listReports() {
+  return REPORTS
+    .filter(report => existsSync(withinRoot(report.path)))
+    .map(report => ({
+      id: report.id,
+      title: report.title,
+      path: report.filename || basename(report.path),
+      type: report.type,
+      employee: report.employee,
+      format: report.format
     }));
+}
+
+function localRequest(req) {
+  const address = req.socket.remoteAddress || '';
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+function reportAccessAllowed(req) {
+  return process.env.DASHBOARD_PASSWORD
+    ? authorized(req)
+    : localRequest(req);
 }
 
 function extractResponsibilities(roleText) {
@@ -760,20 +791,71 @@ async function handle(req, res) {
     req.method === 'GET' &&
     url.pathname.startsWith('/api/reports/')
   ) {
-    const name = decodeURIComponent(
-      url.pathname.slice('/api/reports/'.length)
+    let reportRequest;
+    try {
+      reportRequest = decodeURIComponent(
+        url.pathname.slice('/api/reports/'.length)
+      );
+    } catch {
+      return send(res, 400, { error: 'Invalid report identifier.' });
+    }
+
+    const wantsPdf = reportRequest.endsWith('/pdf');
+    const reportId = wantsPdf
+      ? reportRequest.slice(0, -'/pdf'.length)
+      : reportRequest;
+    const report = REPORTS.find(item =>
+      item.id === reportId || basename(item.path) === reportId
     );
 
-    const report = (await listReports()).find(
-      item => basename(item.path) === name
-    );
-
-    if (!report) {
+    if (!report || !existsSync(withinRoot(report.path))) {
       return send(res, 404, { error: 'Report not found.' });
     }
 
+    if (wantsPdf) {
+      if (report.format !== 'pdf') {
+        return send(res, 404, { error: 'PDF report not found.' });
+      }
+      if (!reportAccessAllowed(req)) {
+        return send(res, 404, { error: 'Report not found.' });
+      }
+
+      const content = await readFile(withinRoot(report.path));
+      const disposition = url.searchParams.has('download')
+        ? 'attachment'
+        : 'inline';
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `${disposition}; filename="${report.filename}"`,
+        'Content-Length': content.length,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+        'X-Frame-Options': 'DENY'
+      });
+      return res.end(content);
+    }
+
+    if (!reportAccessAllowed(req)) {
+      return send(res, 404, { error: 'Report not found.' });
+    }
+    if (report.format === 'pdf') {
+      return send(res, 200, {
+        id: report.id,
+        title: report.title,
+        path: report.filename || basename(report.path),
+        type: report.type,
+        employee: report.employee,
+        format: report.format
+      });
+    }
+
     return send(res, 200, {
-      ...report,
+      id: report.id,
+      title: report.title,
+      path: basename(report.path),
+      type: report.type,
+      employee: report.employee,
       content: await text(withinRoot(report.path))
     });
   }
