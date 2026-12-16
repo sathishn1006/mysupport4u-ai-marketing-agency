@@ -27,10 +27,11 @@ The four visible columns remain `Timestamp`, `Agent Name`, `Task Performed`, and
 
 ## Current boundaries
 
-- All eight employee kits now have local folders. GTM Engineer and Chief of Staff have existing board or run history. Six newly installed employee workspaces are marked setup pending until their business onboarding and local records are initialized.
-- Employee execution still uses the existing Codex CLI bridge and requires a successful process plus a matching successful routine run record for an execution result of Completed.
-- The Apps Script is not deployed by this project. The external Apps Script daily Gmail function and time trigger are not called or changed by the dashboard.
-- Daily email reporting in the dashboard remains a local preview draft.
-- The C-001 research report, receipt, and employee run history are read only here.
+- The eight source kits and their routine instruction files are included under `employees/<slug>`. The dashboard uses these files to route and prepare on-demand tasks through the configured Groq model.
+- The separate personal employee workspaces are not installed on the Render service. Those workspaces require an AI agent session on the member's own machine, business onboarding, local state files, and any schedules the member chooses to register.
+- The AI Employees' declared capability connections are configuration only until the member connects and verifies the relevant provider accounts.
+- The dashboard's on-demand task history is stored separately from employee run logs and is synced to Google Sheets when the integration is connected.
+- The Apps Script source is included in this repository, but its deployment and Script Properties are managed separately.
+- The external Apps Script daily Gmail function and time trigger are not called or changed by the dashboard. The dashboard's daily email view is a preview, not proof of an automated email delivery.
 
-Dashboard task history is stored separately from employee task records. Do not put credentials in source files or browser code.
+Do not put credentials in source files or browser code.
