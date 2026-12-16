@@ -285,7 +285,7 @@ function renderEmployees(filter = '') {
   );
 
   byId('view-employees').innerHTML = `
-    ${pageHead('TEAM', 'AI Employees', 'Eight configured roles with their routines, capabilities and local workspace status.')}
+    ${pageHead('TEAM', 'AI Employees', 'All eight roles and routine instructions are available for dashboard task routing. Personal workspaces and scheduled runs require a separate installation on your own machine.')}
     <div class="toolbar">
       <span class="muted">${list.length} of ${state.employees.length} employees</span>
       <input id="employee-search" class="search" placeholder="Search employees..." value="${esc(filter)}">
@@ -300,7 +300,10 @@ function renderEmployees(filter = '') {
           <p>${esc(e.responsibilities || 'Configured employee role with scheduled routines.')}</p>
           <div class="employee-card-bottom">
             <span>${e.routines.length} configured routines</span>
-            ${statusPill(e.status)}
+            <div class="employee-statuses">
+              ${statusPill(e.dashboardStatus || e.status)}
+              ${statusPill(`Workspace ${e.workspaceStatus || 'Not installed'}`)}
+            </div>
           </div>
         </article>
       `).join('')}
@@ -627,7 +630,7 @@ async function openEmployee(slug) {
   modal(`
     <div class="detail-title">
       <span class="emp-avatar">${initials(e.name)}</span>
-      <div><h2>${esc(e.name)}</h2><p>${esc(e.role)} · ${statusPill(e.status)}</p></div>
+      <div><h2>${esc(e.name)}</h2><p>${esc(e.role)} · ${statusPill(e.dashboardStatus || e.status)}</p></div>
     </div>
     <div class="detail-section">
       <h3>Role and responsibilities</h3>
@@ -637,7 +640,9 @@ async function openEmployee(slug) {
       <h3>Configuration</h3>
       <p>Version ${esc(e.version)} · ${e.routines.length} configured routines · ${e.connectionCapabilities.length} declared capability connections.
       These are configuration declarations, not proof that provider accounts are connected.</p>
-      <p style="margin-top:8px">Member workspace: ${esc(e.memberWorkspace || 'No installed member workspace detected')}</p>
+      <p style="margin-top:8px">Dashboard task routing: ${esc(e.dashboardStatus || e.status)}.</p>
+      <p style="margin-top:8px">Personal workspace: ${esc(e.workspaceStatus || 'Not installed')} at ${esc(e.memberWorkspace || 'no path configured')}.</p>
+      <p style="margin-top:8px">A configured role and its routine files do not mean its separate scheduled workspace or provider accounts have been installed.</p>
     </div>
     <div class="detail-section">
       <h3>Configured routines</h3>
