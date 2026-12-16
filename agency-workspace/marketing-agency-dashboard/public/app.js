@@ -588,7 +588,20 @@ function render() {
 async function refreshState() {
   try {
     state = await api('/api/state');
-    render();
+
+    // Keep the task form mounted while background polling updates project data.
+    // Rebuilding the Assign view every 12 seconds clears anything the user is typing.
+    if (location.hash === '#assign') {
+      renderDashboard();
+      renderEmployees();
+      renderMonitor();
+      renderReports();
+      renderManager();
+      renderIntegrations();
+    } else {
+      render();
+    }
+
     byId('last-updated').textContent = new Date().toLocaleTimeString();
   } catch (error) {
     showBanner(`Could not read project data: ${error.message}`, 'error');
